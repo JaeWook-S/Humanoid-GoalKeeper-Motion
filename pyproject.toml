@@ -1,0 +1,49 @@
+[project]
+name = "goalkeeper-mjlab"
+version = "0.1.0"
+description = "INHA Booster K1 goalkeeper task built on mjlab"
+requires-python = ">=3.13"
+dependencies = [
+    "mjlab",
+]
+
+[project.scripts]
+list_envs = "mjlab.scripts.list_envs:main"
+train = "mjlab.scripts.train:main"
+play = "mjlab.scripts.play:main"
+
+[project.entry-points."mjlab.tasks"]
+goalkeeper_mjlab = "goalkeeper_mjlab.tasks"
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+mjlab = { git = "https://github.com/mujocolab/mjlab", rev = "b517e0c489139e7fcee95702cfb2b01931264985" }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.14.4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# .venv에 macOS hidden 표시가 붙으면 Python 3.13이 editable 설치의 .pth를 건너뛴다.
+pythonpath = ["src"]
+# 외부 라이브러리가 내는 아는 경고만 감춘다.
+# - torch.jit.script의 FutureWarning: mjlab(고정한 rev)이 부른다.
+# - mujoco_warp의 friction < MJ_MINMU, MULTICCD 경고: v3의 접촉 값에서 온다. 값은 v3와 같아야 한다.
+filterwarnings = [
+    "ignore:`torch.jit.script` is deprecated:FutureWarning",
+    'ignore:(geom|pair) \d+. friction\[\d\] .* < MJ_MINMU:UserWarning:mujoco_warp\._src\.io',
+    'ignore:MULTICCD is enabled, but the scene contains CCD pairs without multicontact support:UserWarning:mujoco_warp\._src\.io',
+]
+
+[tool.ruff]
+src = ["src"]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]

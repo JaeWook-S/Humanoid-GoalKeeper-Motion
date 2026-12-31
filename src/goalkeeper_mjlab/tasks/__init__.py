@@ -1,0 +1,4 @@
+"""mjlab이 불러오는 task 등록 진입점."""
+
+# K1 설정을 import하면 task가 등록된다.
+from goalkeeper_mjlab.tasks.goalkeeper.config import k1 as _goalkeeper_k1  # noqa: F401
