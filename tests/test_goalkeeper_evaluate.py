@@ -22,6 +22,7 @@ from goalkeeper_mjlab.tasks.goalkeeper.evaluate import (
     _cancel,
     _check_shot_options,
     _far,
+    _give_balls,
     _give_shots,
     _make_env,
     _pass,
@@ -489,6 +490,27 @@ def _spy_on_sampled_shots(command: WalkGoalCommand) -> list[tuple[torch.Tensor, 
 
     command.set_sampled_shot = spy
     return given
+
+
+def test_evaluation_takes_its_near_balls_from_the_training_sampler() -> None:
+    """``clear``와 ``cancel``의 공은 학습의 가까운 공이고, 같은 seed이면 환경이 난수를 더 써도 같다."""
+    count = 200
+    placed = []
+    for wasted in (0, 7):
+        torch.manual_seed(0)
+        world = World(count)
+        command = world.command()
+        cfg = EvaluateConfig(test="clear", num_envs=count, ball_speed=0.4)
+        trial = _scripted_trial(world, command, cfg, lambda step: None)
+        torch.rand(wasted)  # 자세를 잡는 동안 넘어진 로봇의 reset이 쓴 난수
+        _give_balls(trial)
+        keeper = command.keeper
+        assert torch.all(keeper.kind == int(BallKind.NEAR)) and keeper.active.all()
+        assert keeper.progress.level_index == len(KEEPER_LEVELS) - 1
+        speed = torch.linalg.vector_norm(keeper.ball.velocity[:, :2], dim=-1)
+        torch.testing.assert_close(speed, torch.full((count,), 0.4))
+        placed.append(keeper.ball.position.clone())
+    assert torch.equal(*placed)
 
 
 def test_evaluation_takes_its_shots_from_the_training_sampler(monkeypatch) -> None:

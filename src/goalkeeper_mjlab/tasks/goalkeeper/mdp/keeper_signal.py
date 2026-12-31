@@ -563,7 +563,7 @@ class KeeperSignal:
         self.kind[ended] = int(BallKind.NONE)
 
         # 약하게 걷어낸 공이 홈 근처의 골라인 앞에 멈추면, 공을 옮기지 않고 새 가까운 공으로 신호를
-        # 다시 켠다. 골라인 앞은 가까운 공을 놓는 규칙(keeper_sampling._near_spots)과 같다: 공 중심이
+        # 다시 켠다. 골라인 앞은 가까운 공을 놓는 규칙(keeper_sampling.sample_near_spots)과 같다: 공 중심이
         # 골라인에서 골대 바깥 방향으로 반지름 이상 앞이다. 골라인 뒤에 멈춘 공은 죽은 공이어서 다시
         # 켜지 않는다. 멈춘 공의 지켜보기는 위에서 이미 끝났다(_resting).
         in_play = front >= self.ball.radius

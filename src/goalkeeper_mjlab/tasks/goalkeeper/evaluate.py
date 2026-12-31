@@ -9,13 +9,14 @@
 | ``stand`` | 목표에 도착한 뒤 계속 서 있는다. 몸이 도는 속도, 발 너비, 몸통 높이와 무릎 각도를 잰다. ``--condition play``로 쓴다. |
 | ``straight`` | 정면 6 m 목표로 곧게 걷는다. 몸이 돌아간 각도, 좌우로 비틀리는 속도, 옆으로 휜 거리를 잰다. ``--condition play``로 쓴다. |
 | ``landing`` | 정면 6 m 목표로 걷는 동안의 착지 속도와 착지 때 발 각도를 잰다. |
-| ``clear`` | 3 m 안의 공을 무작위 방향으로 걷어낸다. ``--ball-speed``를 주면 공이 구른다. |
+| ``clear`` | 학습과 같은 가까운 공(1.5 m 안, 골라인 앞)을 걷어낸다. ``--ball-speed``를 주면 공이 구른다. |
 | ``far`` | 정면 2.5 m에 멈춘 먼 공을 준다. 공 쪽으로 다가간 거리를 잰다. |
 | ``shots`` | ``--kind``, ``--speed``, ``--level``의 슛을 로봇마다 하나씩 준다. 실점, 걷어냄, 막음, 관절 한계, 착지를 센다. |
 | ``pass`` | 신호 0인 채로 로봇 옆을 지나가는 땅볼을 준다. 움직인 거리를 잰다. |
 | ``cancel`` | 걷어내러 가는 도중이나 슛의 신호가 켜진 직후에 신호를 끈다. 넘어진 비율과 그 뒤의 공 입력을 본다. |
 
-공과 슛은 ``mdp/keeper_typed.py``의 ``set_ball``, ``set_sampled_shot``, ``set_pass``로 준다. 로봇이 선
+공과 슛은 ``mdp/keeper_typed.py``의 ``set_sampled_ball``, ``set_ball``(먼 공), ``set_sampled_shot``,
+``set_pass``로 준다. 로봇이 선
 자리가 홈이 되고 그 뒤에 골문이 놓이며, 홈에서 1.5 m 안의 공은 가까운 공, 밖의 공은 먼 공이다. 공과
 슛은 평지에서만 줄 수 있어서 ``clear``, ``far``, ``shots``, ``pass``, ``cancel``은 ``--terrain rough``로
 부를 수 없다.
@@ -129,7 +130,10 @@ class EvaluateConfig:
     bump_cm: int = LEVELS
     """rough 지형의 높이(1~2 cm)."""
     ball_speed: float = 0.0
-    """``clear``와 ``cancel`` 시험에서 놓은 공이 구르는 속도(m/s). 방향은 무작위이다."""
+    """``clear``와 ``cancel`` 시험에서 놓은 공이 구르는 속도(m/s). 방향은 무작위이다.
+
+    학습의 가까운 공은 0.5 m/s보다 느리게 구른다(DESIGN.md 7.3절). 더 빠르면 학습에 없는 공이다.
+    """
     side_goal_m: float = 0.0
     """``arrive`` 시험에서 0이 아니면 모든 로봇에 왼쪽으로 이만큼(m) 떨어진 목표만 준다(옆걸음 시간)."""
     kind: Literal["ground", "mid", "high"] = "ground"
@@ -493,32 +497,22 @@ def _step_percent(steps: int, among: int) -> float:
     return round(100.0 * steps / max(among, 1), 1)
 
 
-def _random_ball(trial: _Trial, env_ids: torch.Tensor | None = None) -> None:
-    """3 m 안 아무 곳에 공을 놓고 아무 방향으로나 걷어내라고 한다. 단계는 마지막 단계로 고정한다.
+def _give_balls(trial: _Trial, env_ids: torch.Tensor | None = None) -> None:
+    """로봇마다 학습의 가까운 공을 하나씩 주고 걷어내라고 한다. 단계는 마지막 단계로 고정한다.
 
-    ``env_ids``를 주면 그 로봇에만 준다. 난수는 늘 모든 로봇의 것을 뽑으므로, 같은 seed이면 로봇마다
-    받는 공이 같다.
+    공은 학습과 같은 함수로 뽑는다(``command.set_sampled_ball``): 로봇에서 0.4~1.5 m, 골라인 앞이고,
+    걷어낼 방향은 골대 바깥 방향에서 60도 안이다. ``--ball-speed``로 아무 방향으로나 구른다.
+    ``env_ids``를 주면 그 로봇에만 준다. 뽑기 직전에 전역 난수를 다시 맞추므로(``_give_shots``와 같다)
+    같은 seed이면 정책이 달라도 같은 공을 받는다.
     """
-    distance, bearing = trial.uniform(0.4, 3.0), trial.uniform(-math.pi, math.pi)
-    theta, heading = trial.uniform(-math.pi, math.pi), trial.uniform(-math.pi, math.pi)
-
-    def vector(size: torch.Tensor | float, angle: torch.Tensor) -> torch.Tensor:
-        """크기와 각도로 ``[x, y]``를 만든다."""
-        return torch.stack((size * torch.cos(angle), size * torch.sin(angle)), dim=-1)
-
-    rows = slice(None) if env_ids is None else env_ids
     trial.command.keeper.progress.pin(len(KEEPER_LEVELS) - 1)
-    trial.command.set_ball(
-        vector(distance, bearing)[rows],
-        theta[rows],
-        vector(trial.cfg.ball_speed, heading)[rows],
-        env_ids,
-    )
+    torch.manual_seed(trial.cfg.seed + 1)
+    trial.command.set_sampled_ball(trial.cfg.ball_speed, env_ids)
 
 
 def _clear(trial: _Trial) -> dict[str, float | int]:
     """공을 한 번 걷어내게 하고 성공률, 걸린 시간, 공의 방향과 속도, 잘못 건드린 횟수를 잰다."""
-    _random_ball(trial)
+    _give_balls(trial)
     cfg, tracker = trial.cfg, trial.command.keeper.clear
     nothing = torch.zeros(cfg.num_envs, device=cfg.device)
     time, angle, speed = torch.full_like(nothing, math.inf), nothing.clone(), nothing.clone()
@@ -750,7 +744,7 @@ def _pass(trial: _Trial) -> dict[str, float | int]:
 def _cancel(trial: _Trial) -> dict[str, float | int]:
     """이벤트 도중에 신호를 끄고, 넘어지는지와 그 뒤 정책의 공 입력이 0인지를 본다(DESIGN.md 13.2절).
 
-    - **짝수 번째 로봇**은 3 m 안의 공을 받는다(``clear`` 시험의 공). 그 절반은 걷는 도중에, 절반은
+    - **짝수 번째 로봇**은 가까운 공을 받는다(``clear`` 시험의 공). 그 절반은 걷는 도중에, 절반은
       공 0.45 m 안에서 신호가 꺼진다.
     - **홀수 번째 로봇**은 ``kind``, ``speed``, ``level``의 슛을 받는다(``shots`` 시험처럼 학습과 같은
       함수로 뽑은 슛, ``_give_shots``). 신호가 켜지고 정책이 그 신호를 ``SHOT_CANCEL_S``(0.2초) 동안
@@ -770,7 +764,7 @@ def _cancel(trial: _Trial) -> dict[str, float | int]:
     turn = index // 2  # 같은 공을 받는 로봇들 안에서의 차례
     near = ~shot & (turn % 2 == 0)
     stop = turn % 4 < 2
-    _random_ball(trial, index[~shot])
+    _give_balls(trial, index[~shot])
     _give_shots(trial, index[shot])
     wait = torch.where(near, trial.uniform(0.0, 0.4), trial.uniform(0.3, 2.0))
     goals = torch.where(

@@ -137,7 +137,7 @@ def sample_events(
 
     - **가까운 공**: 로봇에서 ``level.near_distance``, 정면에서 ``±level.near_bearing``인 곳의 바닥에
       놓는다. 홈에서 ``near_radius`` 안이고 골라인 앞(공 중심이 골라인에서 반지름 이상 앞)이어야
-      한다(``_near_spots``). 홈에서 그보다 먼 공은 위협 없음 규칙으로 신호가 꺼지고, 골라인 뒤의 공은
+      한다(``sample_near_spots``). 홈에서 그보다 먼 공은 위협 없음 규칙으로 신호가 꺼지고, 골라인 뒤의 공은
       경기에서 이미 죽은 공이다. 절반은 ``near_speed``보다 느리게 아무 방향으로 구른다. 1단계의 공은
       모두 멈춰 있다.
     - **먼 공**: 홈에서 골대 바깥 방향 ``±shot.bearing``(35도)으로 ``far_distance``인 곳에 놓는다.
@@ -174,7 +174,7 @@ def sample_events(
     is_shot = (kind >= BallKind.GROUND) & (kind <= BallKind.HIGH)
 
     # 가까운 공: 로봇 기준으로, 홈 near_radius 안과 골라인 앞에 놓는다. 1단계의 공은 멈춰 있다(11.4절).
-    near_xy = _near_spots(pose, home, goal, radius, level.near_distance, level.near_bearing, cfg)
+    near_xy = sample_near_spots(pose, home, goal, radius, level.near_distance, level.near_bearing, cfg)
     near_rolls = chance(_ROLLING_SHARE) & (progress.level_index > 0)
     near_speed = torch.where(near_rolls, cfg.near_speed * uniform(0.0, 1.0), 0.0)
     near_velocity = near_speed.unsqueeze(-1) * _unit(uniform(-math.pi, math.pi))
@@ -258,7 +258,7 @@ def sample_events(
     )
 
 
-def _near_spots(
+def sample_near_spots(
     pose: torch.Tensor,
     home: torch.Tensor,
     goal: GoalMouth,

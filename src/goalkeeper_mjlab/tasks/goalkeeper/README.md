@@ -176,7 +176,7 @@ Elbow_Yaw`, 다리는 `Hip_Pitch, Hip_Roll, Hip_Yaw, Knee_Pitch, Ankle_Pitch, An
 | `stand` | 목표에 도착한 뒤 계속 서 있습니다. `--condition play`로 씁니다. |
 | `straight` | 정면 6 m 목표로 3초 동안 곧게 걷습니다(1~3초 구간을 잼). `--condition play`로 씁니다. |
 | `landing` | 정면 6 m 목표로 걷는 동안의 착지를 잽니다. tensorboard의 `landing_*`과 같은 방법입니다. |
-| `clear` | 3 m 안의 공을 무작위 방향으로 걷어냅니다. `--ball-speed 1.0`이면 공이 구릅니다. |
+| `clear` | 학습과 같은 가까운 공(로봇에서 0.4~1.5 m, 골라인 앞)을 골대 바깥쪽으로 걷어냅니다. `--ball-speed 0.4`를 주면 공이 구릅니다(학습은 0.5 m/s까지). |
 | `far` | 정면 2.5 m에 멈춘 먼 공을 줍니다. 나가지 않고 기다리는지 봅니다. |
 | `shots` | `--kind ground\|mid\|high`, `--speed <느린 쪽> <빠른 쪽>`, `--level 1~6`의 슛을 로봇마다 하나씩 줍니다. |
 | `pass` | 신호 0인 채로 로봇 옆을 지나가는 땅볼을 줍니다. |

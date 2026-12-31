@@ -31,6 +31,7 @@ from goalkeeper_mjlab.tasks.goalkeeper.mdp.goal_tracking import (
     body_error,
     desired_velocity,
     limit_distance,
+    wrap_to_pi,
 )
 from goalkeeper_mjlab.tasks.goalkeeper.mdp.keeper_levels import KEEPER_LEVELS, BallKind
 from goalkeeper_mjlab.tasks.goalkeeper.mdp.keeper_sampling import KeeperSamplingCfg
@@ -1202,6 +1203,48 @@ def test_a_sampled_shot_is_drawn_like_a_training_shot(monkeypatch, kind, speed, 
     assert torch.all(keeper.kind == int(kind))
     assert torch.all(command.kind == GoalKind.HOLD) and torch.all(command.policy_error == 0)
     assert command.guarding.all()
+
+
+@pytest.mark.parametrize("ball_speed", (0.0, 0.4), ids=("still", "rolling"))
+def test_a_sampled_ball_is_placed_like_a_training_near_ball(ball_speed) -> None:
+    """``set_sampled_ball``은 학습의 가까운 공을 준다: 홈 1.5 m 안, 골라인 앞, 골대 바깥 60도 안.
+
+    먼 공(정책이 기다리도록 배우는 공)이나 골라인 뒤의 죽은 공, 골대 쪽으로 걷어내라는 지시는 없다.
+    """
+    torch.manual_seed(0)
+    count = 2000
+    world = World(count)
+    world.robot.root_link_pos_w[:, :2] = torch.empty(count, 2).uniform_(-1.0, 1.0)
+    world.robot.root_link_quat_w[:] = quat_from_yaw(torch.empty(count).uniform_(-math.pi, math.pi))
+    command = world.command()  # 학습과 같이 골문의 방향, 거리, 크기를 무작위로 놓는다.
+    keeper, sampling = command.keeper, command.cfg.keeper.sampling
+    keeper.progress.pin(5)
+    low, high = KEEPER_LEVELS[5].near_distance
+
+    command.set_sampled_ball(ball_speed)
+
+    assert torch.all(keeper.kind == int(BallKind.NEAR)) and keeper.active.all()
+    goal, ball = keeper.goal, keeper.ball.position
+    offset = ball[:, :2] - world.pose()[:, :2]
+    distance = torch.linalg.vector_norm(offset, dim=-1)
+    assert low - 1e-4 <= distance.min() < 0.5 and 1.4 < distance.max() <= high + 1e-4
+    outward = torch.stack((goal.outward_yaw.cos(), goal.outward_yaw.sin()), dim=-1)
+    ahead = ((ball[:, :2] - goal.center) * outward).sum(dim=-1)
+    assert torch.all(ahead >= keeper.ball.radius - 1e-4), "공 전체가 골라인 앞에 있다"
+    assert (offset * outward).sum(dim=-1).min() < 0.0, "로봇 옆과 뒤의 공도 있다"
+    turn = wrap_to_pi(keeper.direction - goal.outward_yaw).abs()
+    assert 0.9 * sampling.clear_spread < turn.max() <= sampling.clear_spread + 1e-5
+    speed = torch.linalg.vector_norm(keeper.ball.velocity[:, :2], dim=-1)
+    torch.testing.assert_close(speed, torch.full((count,), ball_speed))
+    assert torch.all(command.kind == GoalKind.KEEPER), "공 뒤의 목표를 바로 받는다"
+
+    # 일부 로봇에만 줄 수 있고(cancel 시험), 나머지 로봇의 공은 그대로이다.
+    before, some = ball.clone(), torch.tensor([1, 3])
+    command.set_sampled_ball(ball_speed, some)
+    rest = torch.ones(count, dtype=torch.bool)
+    rest[some] = False
+    assert torch.equal(keeper.ball.position[rest], before[rest])
+    assert not torch.equal(keeper.ball.position[some], before[some])
 
 
 def test_a_sampled_shot_turns_the_signal_on_and_then_ends_by_standing_still() -> None:

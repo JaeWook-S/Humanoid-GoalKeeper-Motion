@@ -47,12 +47,13 @@ def walk_reward_cfgs() -> dict[str, RewardTermCfg]:
 def _goal_rewards() -> dict[str, RewardTermCfg]:
     """목표로 가서 멈추게 하는 보상. 골키퍼 신호가 1이면 ``goal_progress``만 남는다."""
     return {
-        # [제안] 29999가 배운 값(1.5 m/s에 2.0점)이다. v3는 2.0 m/s에 2.67점이었다. 속도를 max_speed로
-        # 나누므로 1 m 다가갈 때의 점수는 둘이 같다. 신호 1에서는 공 뒤로 돌아가는 거리로 잰다.
+        # [사용자] 2.0 m/s까지 빠를수록 점수를 준다. 29999는 1.5 m/s에 2.0점으로 배웠다. 속도를
+        # max_speed로 나누므로 가중치도 v3처럼 2.67로 올려야 1 m 다가갈 때의 점수가 그대로이다.
+        # 신호 1에서는 공 뒤로 돌아가는 거리로 잰다.
         "goal_progress": RewardTermCfg(
             func=rewards_goal.goal_progress,
-            weight=2.0,
-            params={"command_name": COMMAND, "max_speed": 1.5},
+            weight=2.67,
+            params={"command_name": COMMAND, "max_speed": 2.0},
         ),
         "goal_position_coarse": RewardTermCfg(
             func=rewards_goal.goal_position_coarse,

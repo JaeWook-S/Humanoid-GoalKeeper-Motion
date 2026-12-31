@@ -164,8 +164,8 @@ def _evaluate(env, name: str) -> torch.Tensor:
 def test_weights_are_the_agreed_values() -> None:
     """합의한 가중치 표(DESIGN.md 8.2절, 8.3절)와 하나라도 다르면 실패한다."""
     assert {name: term.weight for name, term in walk_reward_cfgs().items()} == {
-        # 목표 (29999가 배운 goal_progress 2.0, 정지 회전 벌점 추가)
-        "goal_progress": 2.0, "goal_position_coarse": 1.0, "goal_position_fine": 2.0,
+        # 목표 (v3와 같고 정지 회전 벌점 추가)
+        "goal_progress": 2.67, "goal_position_coarse": 1.0, "goal_position_fine": 2.0,
         "goal_heading": 1.0, "goal_hold": 3.0, "stop_slide": -1.0, "goal_yaw_rate": -0.5,
         "standing_yaw_hold": -50.0,
         # 골키퍼 신호 1
@@ -194,7 +194,7 @@ def test_reward_settings_are_the_agreed_values() -> None:
         """보상 ``name``의 설정값 가운데 ``keys``를 순서대로 꺼낸다."""
         return tuple(terms[name].params[key] for key in keys)
 
-    assert given("goal_progress", "max_speed") == (1.5,)
+    assert given("goal_progress", "max_speed") == (2.0,)
     assert given("goal_yaw_rate", "tracking_sigma") == (1.0,)
     assert given("intercept_cover", "sigma", "arm_share") == (0.2, 0.5)
     assert given("jump_landing", "limit") == (2.0,)
@@ -494,10 +494,10 @@ def test_yaw_rate_is_free_on_side_goals_turning_goals_and_under_the_signal(env) 
 
 
 def test_walking_to_the_goal_is_worth_what_29999_learned() -> None:
-    """``goal_progress``는 29999가 배운 1.5 m/s에 2.0점이다. 1 m 다가갈 때의 점수는 v3(2.0 m/s에 2.67)와 같다."""
+    """``goal_progress``는 2.0 m/s에 2.67점이다. 1 m 다가갈 때의 점수는 29999가 배운 것(1.5 m/s에 2.0)과 같다."""
     term = walk_reward_cfgs()["goal_progress"]
-    assert term.params["max_speed"] == 1.5 and term.weight == 2.0
-    assert term.weight / term.params["max_speed"] == pytest.approx(2.67 / 2.0, abs=2e-3)
+    assert term.params["max_speed"] == 2.0 and term.weight == 2.67
+    assert term.weight / term.params["max_speed"] == pytest.approx(2.0 / 1.5, abs=2e-3)
 
 
 def test_goal_rewards_are_off_while_the_signal_is_on(env) -> None:
@@ -509,9 +509,9 @@ def test_goal_rewards_are_off_while_the_signal_is_on(env) -> None:
         torch.testing.assert_close(_evaluate(env, name), torch.tensor([1.0, 1.0, 0.0, 1.0]))
     command.arrived[FAST] = False  # 신호 1에서는 도착 상태가 되지 않는다.
     assert _evaluate(env, "goal_hold")[FAST] == 0.0
-    # 가짜 신호가 돌려주는 접근 속도 1 m/s를 max_speed 1.5로 나눈 값이다.
+    # 가짜 신호가 돌려주는 접근 속도 1 m/s를 max_speed 2.0으로 나눈 값이다.
     torch.testing.assert_close(
-        _evaluate(env, "goal_progress"), torch.tensor([0.0, 0.0, 1.0 / 1.5, 0.0])
+        _evaluate(env, "goal_progress"), torch.tensor([0.0, 0.0, 1.0 / 2.0, 0.0])
     )
 
 

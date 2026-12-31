@@ -5,12 +5,13 @@
 일만 한다.
 
 - ``set_ball``: 로봇 기준으로 바닥에 공을 놓는다. 가까운 공이나 먼 공이어서 신호가 바로 켜진다.
+- ``set_sampled_ball``: 학습과 같은 함수로 뽑은 가까운 공을 놓는다(평가의 ``clear``, ``cancel``).
 - ``set_shot``: 골대 정면에서 오는 슛 하나를 쏜다. 신호는 켜는 규칙이 맞을 때 켜진다.
 - ``set_sampled_shot``: 종류와 도착 속도만 받아, 나머지는 학습과 같은 함수로 뽑은 슛 하나를 쏜다
   (평가의 ``shots``, ``cancel``).
 - ``set_pass``: 슛의 땅볼과 같은 공을 신호 0인 채로 지나가게 한다. 이벤트가 아니다(평가의 ``pass``).
 
-넷 다 부를 때마다 로봇 뒤에 골문을 새로 두고 지금 선 자리를 홈으로 한다. 공과 슛의 이벤트에는
+다섯 다 부를 때마다 로봇 뒤에 골문을 새로 두고 지금 선 자리를 홈으로 한다. 공과 슛의 이벤트에는
 무작위 취소가 없고, 이벤트가 끝나면 0 0 0을 준 것처럼 그 자리에 멈춘다(``keeper_episode.py``의
 ``_end_events``). 이렇게 공이나 슛을 받은 로봇에는 뽑아 주는 이벤트가 더 오지 않는다(``_take_over``).
 
@@ -26,8 +27,9 @@ import math
 
 import torch
 
+from .goal_tracking import wrap_to_pi
 from .keeper_levels import BallKind
-from .keeper_sampling import SampledEvents
+from .keeper_sampling import SampledEvents, sample_near_spots
 from .shots import GoalMouth, flight_velocity, ground_launch_speed, sample_shots
 
 
@@ -72,6 +74,52 @@ class KeeperTyped:
             cancel_after_s=torch.full_like(theta, math.inf),
             side=torch.where(ball_b[:, 1] >= 0.0, 1.0, -1.0),
             speed=torch.linalg.vector_norm(ball_velocity_b, dim=-1),
+        )
+        self._start_typed_event(env_ids, events, pose)
+
+    def set_sampled_ball(self, ball_speed: float, env_ids: torch.Tensor | None = None) -> None:
+        """학습과 같은 함수(sample_near_spots)로 뽑은 가까운 공을 놓고 신호를 1로 켠다. 평가에서 쓴다.
+
+        골문은 ``set_ball``처럼 로봇 뒤에 새로 두고, 지금 선 자리가 홈이 된다. 공은 학습의 가까운 공
+        (``keeper_sampling.py``의 ``sample_events``)과 같은 곳에 놓는다: 로봇에서 지금 단계
+        (``progress.level``)의 ``near_distance``, 정면에서 ``±near_bearing``이고, 홈 ``near_radius`` 안,
+        골라인 앞이다. 걷어낼 방향도 학습처럼 골대 바깥 방향에서 ``±clear_spread`` 안이다. 그래서
+        정책이 기다리도록 배우는 먼 공과, 골대 쪽으로 걷어내라는 지시는 나오지 않는다.
+
+        공은 ``ball_speed``(m/s)로 아무 방향으로나 구른다. 목표가 공 뒤로 떨어진 거리와 취소가 없는
+        것은 ``set_ball``과 같다. 로봇이 홈에 서 있어서 공이 ``near_distance``보다 가까워지지 않으므로
+        학습의 밀어내기(``min_ball_gap``)는 필요 없다.
+        """
+        env_ids, pose = self._begin_typed_event(env_ids)
+        keeper, sampling, count = self.keeper, self.cfg.keeper.sampling, len(env_ids)
+        goal = GoalMouth(*(value[env_ids] for value in keeper.goal))
+        radius, level = keeper.ball.radius[env_ids], keeper.progress.level
+
+        def angle(limit: float) -> torch.Tensor:
+            """``±limit``(rad) 안에서 로봇마다 하나씩 뽑는다."""
+            return torch.empty(count, device=self.device).uniform_(-limit, limit)
+
+        spots = sample_near_spots(
+            pose[env_ids], keeper.home[env_ids], goal, radius,
+            level.near_distance, level.near_bearing, sampling,
+        )  # fmt: skip
+        heading, yaw = angle(math.pi), pose[env_ids, 2]
+        speed = torch.full_like(yaw, ball_speed)
+        velocity = torch.stack(
+            (speed * heading.cos(), speed * heading.sin(), torch.zeros_like(speed)), dim=-1
+        )
+        offset = spots - pose[env_ids, :2]
+        left = -yaw.sin() * offset[:, 0] + yaw.cos() * offset[:, 1]  # 로봇이 볼 때 왼쪽이 +
+        events = SampledEvents(
+            kind=torch.full_like(env_ids, int(BallKind.NEAR)),
+            ball_position=torch.cat((spots, radius.unsqueeze(-1)), dim=-1),
+            ball_velocity=velocity,
+            direction=wrap_to_pi(goal.outward_yaw + angle(sampling.clear_spread)),
+            goal_offset=self._typed_goal_offset(count),
+            t_on=self._typed_t_on(count),
+            cancel_after_s=torch.full_like(speed, math.inf),
+            side=torch.where(left >= 0.0, 1.0, -1.0),
+            speed=speed,
         )
         self._start_typed_event(env_ids, events, pose)
 

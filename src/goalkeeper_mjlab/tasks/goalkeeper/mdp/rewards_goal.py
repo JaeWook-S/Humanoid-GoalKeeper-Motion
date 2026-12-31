@@ -45,7 +45,7 @@ def _walking(env, command_name: str) -> torch.Tensor:
     return keeper_share(env, command_name, 0.0)
 
 
-def goal_progress(env, command_name: str, max_speed: float = 1.5) -> torch.Tensor:
+def goal_progress(env, command_name: str, max_speed: float = 2.0) -> torch.Tensor:
     """목표에 가까워지는 속도를 ``[-1, 1]``로 보상한다. 멀어지면 음수다.
 
     직전 command 계산 때의 거리와 지금 거리를 비교한다. 새 목표가 정해지면 기준 거리도
