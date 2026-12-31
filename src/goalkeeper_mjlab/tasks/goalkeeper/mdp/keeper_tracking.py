@@ -188,12 +188,16 @@ class ClearTracker:
         self.steps = torch.where(watching, self.steps + 1, torch.where(begins, 1, self.steps))
         watching = watching | begins
 
-        # 3. 공이 나간 속도와 방향을 기록한다.
-        self.peak_speed = torch.where(
-            begins, speed, torch.where(watching, speed.maximum(self.peak_speed), self.peak_speed)
-        )
+        # 3. 공이 나간 속도와 방향을 기록한다. 오는 공은 걷어낼 방향(wrong_angle 안)으로 가는 동안의
+        #    속도만 나간 속도이다. 닿은 step에는 아직 골대 쪽으로 오던 속도여서, 그대로 적으면 빠른
+        #    공을 멈추기만 해도 세게 걷어낸 것이 된다.
         angle = torch.atan2(state.ball_velocity[:, 1], state.ball_velocity[:, 0])
         error = wrap_to_pi(angle - state.direction)
+        incoming = self._speed_before >= cfg.slow_ball_speed
+        sent = torch.where(incoming & (error.abs() > cfg.wrong_angle), 0.0, speed)
+        self.peak_speed = torch.where(
+            begins, sent, torch.where(watching, sent.maximum(self.peak_speed), self.peak_speed)
+        )
         self.angle_error = torch.where(watching, error, self.angle_error)
         self._score(state, watching & (speed > 0.05), frozen)
 

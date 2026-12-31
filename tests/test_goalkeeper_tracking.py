@@ -234,6 +234,42 @@ def test_wrong_touch_only_for_slow_balls() -> None:
     assert not tracker.wrong.any()  # 오는 공을 막은 것
 
 
+def _touch_incoming(speeds: tuple[float, ...], angles_deg: tuple[float, ...]) -> ClearTracker:
+    """오는 공에 발을 대고, 닿은 step부터 step마다 공의 속도와 방향이 주어진 대로인 상황을 돌린다."""
+    tracker, one = ClearTracker(1, "cpu", ClearJudgeCfg()), torch.ones(1)
+    tracker.start(torch.tensor([0]), torch.tensor([5.0]))
+    for step in range(10):
+        speed = speeds[min(step, len(speeds) - 1)]
+        angle = math.radians(angles_deg[min(step, len(angles_deg) - 1)])
+        tracker.update(
+            ClearState(
+                signal=one.bool(),
+                touched=torch.tensor([step == 0]),
+                closing_speed=one,
+                ball_velocity=speed * torch.tensor([[math.cos(angle), math.sin(angle)]]),
+                direction=torch.zeros(1),
+                base_height=torch.tensor([0.52]),
+            ),
+            0.02 * one,
+        )
+    return tracker
+
+
+@pytest.mark.parametrize("first_angle", (180, 85, 60), ids=("incoming", "sideways", "slanted"))
+def test_the_speed_a_shot_arrived_with_is_not_the_speed_of_a_clear(first_angle) -> None:
+    """오던 속도나 옆으로 튄 속도는 걷어낸 속도가 아니다. 멈춘 공이 천천히 나오면 걷어낸 것이 아니다."""
+    trapped = _touch_incoming((4.9, 0.3), (first_angle, 0))
+    assert not trapped.good.any() and not trapped.kicked.any() and not trapped.wrong.any()
+    assert trapped.peak_speed.item() == pytest.approx(0.3)
+
+
+def test_an_incoming_ball_sent_out_is_judged_by_the_speed_it_leaves_with() -> None:
+    """닿은 step에 아직 골대 쪽으로 가던 공도 2.4 m/s로 나가면 걷어낸 것이고, 속도는 2.4 m/s이다."""
+    cleared = _touch_incoming((4.9, 2.4), (180, 20))
+    assert cleared.good.all() and cleared.succeeded.all()
+    assert cleared.peak_speed.item() == pytest.approx(2.4)
+
+
 def test_passive_rebound_is_not_a_clear() -> None:
     """가만히 선 다리에 맞고 튕긴 공은 걷어낸 것이 아니다."""
     tracker = ClearTracker(1, "cpu", ClearJudgeCfg())

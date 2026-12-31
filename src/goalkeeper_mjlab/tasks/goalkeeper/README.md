@@ -10,6 +10,23 @@
 
 ## 실행
 
+### 서버 설치
+
+**새 환경을 만들지 말고 `inha_mjlab`을 돌리던 conda 환경에 얹습니다.** 두 저장소의 mjlab 고정 버전이 같습니다. 이 저장소만
+따로 설치하면 서버 드라이버(CUDA 12.8)가 읽지 못하는 torch가 깔릴 수 있습니다(`inha_mjlab/mjlab_setup.sh`의 설명).
+
+```bash
+conda activate inha_mjlab
+python -m pip install --no-deps -e .
+```
+
+본 학습 전에 20번만 돌려 봅니다. 기본 설정은 1500번까지 걷기만 하므로, 키퍼 코드의 문제는 몇 시간 뒤에야 드러납니다.
+이 명령은 처음부터 키퍼 episode를 켭니다.
+
+```bash
+train Mjlab-Goalkeeper-INHA-K1 --agent.max-iterations 20 --env.commands.motion.schedule.keeper-window '(-2, -1)'
+```
+
 ### 학습
 
 ```bash
@@ -60,14 +77,16 @@ play Mjlab-Goalkeeper-INHA-K1 --agent trained --checkpoint-file /absolute/path/t
 4 0 0              앞으로 4 m 걷기 (x y theta)
 0 0 0              멈추기
 c 1 0 0            앞 1 m에 공을 놓고 앞으로 걷어내기 (c bx by theta)
-c 2 0.5 1.57       (2, 0.5) m의 공을 왼쪽으로 걷어내기
-c 2 0 0 -0.5 0     로봇 쪽으로 0.5 m/s로 굴러오는 공 (c bx by theta vx vy)
+c 1 0.3 0.8        (1, 0.3) m의 공을 왼쪽 앞으로 걷어내기
+c 1.4 0 0 -0.4 0   로봇 쪽으로 0.4 m/s로 굴러오는 공 (c bx by theta vx vy)
+c 2.5 0 0          먼 공. 나가지 않고 기다리는 것이 맞다
 s 0.2 0 2          왼쪽 0.2 m를 2 m/s로 지나는 땅볼 슛 (s dy z v)
 s -0.3 0.6 5       오른쪽 0.3 m, 높이 0.6 m를 5 m/s로 지나는 중간 슛
 s 0.2 1.0 5 3      3 m 앞에서 출발하는 높은 슛 (s dy z v D)
 ```
 
 - `c`는 신호가 바로 1이 되고, `s`는 학습과 같은 규칙으로 신호가 켜집니다. 그때까지 로봇은 서 있습니다.
+- **`c`의 공이 1.5 m보다 멀면 먼 공입니다.** 정책은 먼 공에 나가지 않도록 배우고, 신호는 2~4초 뒤 꺼집니다.
 - 슛의 `z`가 0.3 m보다 낮으면 땅볼, 0.9 m 이상이면 높은 슛입니다. `D`를 생략하면 4 m 앞에서 출발합니다.
 - 공이나 슛을 줄 때마다 로봇 바로 뒤(골라인까지 0.65 m)에 골문을 다시 놓습니다.
 - 빨간 점은 목표, 화살표는 목표 방향(신호 1이면 걷어낼 방향), 흰 선은 골문입니다.
@@ -101,14 +120,14 @@ PYTHONPATH=src .venv/bin/train Mjlab-Goalkeeper-INHA-K1 --gpu-ids None --env.sce
 
 | 자리 | 입력 | 개수 | 비고 |
 |---:|---|---:|---|
-| 0 | 걸음 박자(Hz) | 1 | 정책이 고른 값. 도착하면 0 |
+| 0 | 걸음 박자(Hz) | 1 | 정책이 고른 값. 도착하면 0(신호 0에서만) |
 | 1~2 | 걸음 위상(cos, sin) | 2 | |
 | 3~32 | 중력 방향 x 10프레임 | 30 | |
 | 33~62 | 몸통 각속도 x 10프레임 | 30 | rad/s |
 | 63~262 | 관절 각도 x 10프레임 | 200 | 기본 자세에서 벗어난 각도(rad) |
 | 263~282 | 관절 속도(지금) | 20 | rad/s |
 | 283~482 | 직전 관절 출력 x 10프레임 | 200 | 박자 출력은 넣지 않음 |
-| 483~485 | 목표 오차 x, y, θ | 3 | 도착하면 `0 0 0`. 거리는 3 m에서 자름 |
+| 483~485 | 목표 오차 x, y, θ | 3 | 도착하면 `0 0 0`(신호 0에서만). 거리는 3 m에서 자름 |
 | 486~495 | 신호 x 10프레임 | 10 | 0 또는 1 |
 | 496~525 | 공 x, y, z x 10프레임 | 30 | 최근 10 step |
 | 526~540 | 공 x, y, z x 옛 시점 5개 | 15 | 50, 40, 30, 22, 15 step 전. 오래된 것이 앞 |
@@ -136,6 +155,8 @@ Elbow_Yaw`, 다리는 `Hip_Pitch, Hip_Roll, Hip_Yaw, Knee_Pitch, Ankle_Pitch, An
 2. 신호 0일 때도 공 좌표를 1초치 기록합니다. 그래야 신호가 켜지는 순간 공의 속도를 압니다.
 3. 신호 1이면 목표 x, y는 공 뒤(걷어낼 방향의 반대쪽) 0.35 m, θ는 걷어낼 방향입니다.
 4. 모터에 보내는 관절 목표는 관절 범위의 90% 안으로 자릅니다.
+5. **신호 1이면 도착 처리를 하지 않습니다.** 목표에 닿아도 목표 오차, 걸음 박자, 걸음 위상을 0으로 덮어쓰지 않습니다.
+   정책은 신호 1에서 0으로 덮인 입력을 본 적이 없습니다.
 
 목표 필터와 도착 기준(`mdp/goal_tracking.py`), 관절 목표와 걸음 박자(`mdp/actions.py`)의 계산은 v3와 같습니다.
 배포 task(`booster_deploy`)는 아직 없습니다(DESIGN.md의 M4).
@@ -167,7 +188,7 @@ Elbow_Yaw`, 다리는 `Hip_Pitch, Hip_Roll, Hip_Yaw, Knee_Pitch, Ankle_Pitch, An
 - 골문은 `--condition play`에서 로봇 바로 뒤에, `--condition train`에서 학습처럼 무작위로 놓습니다.
 
 모든 시험이 `robots`와 `fallen_percent`를 돌려줍니다. `_percent`는 비율(0~100)이고, 아래에 따로 적지 않은 것은 모든
-로봇 가운데의 비율입니다. 나머지는 넘어지지 않은 로봇의 평균입니다(잰 것이 없으면 nan).
+로봇 가운데의 비율입니다. `robots`, `reached`, `cancelled`는 로봇 수이고, 나머지는 넘어지지 않은 로봇의 평균입니다(잰 것이 없으면 nan).
 
 | 시험 | 돌려주는 값 |
 |---|---|
@@ -216,7 +237,8 @@ python -m goalkeeper_mjlab.tasks.goalkeeper.evaluate --start-policy src/goalkeep
   오차 0으로 따로 쟀습니다(평가에 이 옵션은 없음. 로봇 32대, 12초): 높이 48.3 cm, 착지 속도 0.53 m/s, 발 각도 3.9도,
   넘어짐 0%.
 - DESIGN.md 13.1절에 적힌 29999의 지난 값은 서 있는 높이 53.8 cm, 착지 속도 0.71 m/s(지연 24 ms, 1.5 m/s 직진),
-  발 각도 3~4도, 정지 회전 0.28도/초, 몸통 비틀림 93도/초입니다. 재는 방법과 조건은 다르지만 play의 값과 가깝습니다.
+  발 각도 3~4도, 정지 회전 0.28도/초, 몸통 비틀림 93도/초입니다. 착지 속도는 play의 0.81 m/s가 14% 높습니다. 재는 방법과
+  조건이 다르고, 차이의 원인은 재지 않았습니다. 나머지는 play의 값과 가깝습니다.
 - `stand`의 높이는 1 m를 걸어가 도착한 뒤의 자세입니다. play에서 걷지 않고 `0 0 0`으로만 5초 서 있게 따로 재면
   53.8 cm(무릎 29.1도)로 DESIGN.md의 값과 같습니다.
 - **옆걸음:** 왼쪽 0.5 m에 0.96초, 1.0 m에 1.54초입니다. 멈추는 시간이 들어 있으므로 거리 / 시간(0.52, 0.65 m/s)은
@@ -240,6 +262,7 @@ tensorboard의 `Metrics/motion/` 아래에 남습니다.
 | `cap_ground`, `cap_mid`, `cap_high` | 땅볼, 중간, 높은 슛의 속도 상한(m/s) | 1.5 / 3.5 / 3.5에서 0.5씩 8.0까지. 내려가지 않고, 못 넘으면 그 속도에 머뭅니다 |
 | `success/<종류>_<left\|right>` | 가장 최근에 계산한 종류별, 좌우별 성공률. 종류는 `near`, `far`, `ground`, `mid`, `high` | 아직 계산한 적이 없으면 0 |
 | `events`, `clears`, `saves`, `traps`, `conceded`, `wrong_touches` | episode 하나에서 시작한 이벤트, 걷어냄, 막음, 발 앞에 멈춤, 실점, 잘못 건드림의 횟수 | |
+| `goals`, `settle_goals`, `settle_reached`, `switched_while_walking`, `stop_slide_m` | 받은 걷기 목표, 그 가운데 도착할 때까지 유지된 목표와 도착한 횟수, 걷는 중에 바뀐 목표의 횟수, `0 0 0` 뒤 밀린 거리(m) | v3와 같습니다 |
 | `events_cancelled`, `events_ball_out` | 무작위로 취소된 이벤트, 공이 지형 칸 밖으로 나가 끝난 이벤트의 횟수 | |
 
 - 걷기 지표 다섯(`stand_*`, `landing_*`)은 잰 것이 없는 iteration에는 점이 없습니다. 신호가 1인 동안은 재지 않습니다.
@@ -273,5 +296,5 @@ tensorboard의 `Metrics/motion/` 아래에 남습니다.
 
 ```bash
 .venv/bin/python -m pytest -q tests
-.venv/bin/ruff check src tests
+.venv/bin/ruff check src tests export_torchscript.py
 ```

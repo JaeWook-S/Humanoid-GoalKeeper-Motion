@@ -52,7 +52,7 @@ class TerminalGoalInput(TerminalVelocityInput):
                 "\nEnter goal error x y theta [m m rad] from the robot, then Enter "
                 "(e.g. 4 0 0 to walk 4 m forward; 0 0 0 to stop here).\n"
                 "Enter c bx by theta to place the ball and clear it "
-                "(e.g. c 1 0 0; c 2 0.5 1.57; c 2 0 0 -0.5 0 for a rolling ball).\n"
+                "(e.g. c 1 0 0; c 1 0.3 0.8; c 1.4 0 0 -0.4 0 for a rolling ball).\n"
                 "Enter s dy z v [D] for a shot that passes dy m to the left at height z m "
                 "with v m/s, from D m ahead (e.g. s 0.2 0 2; s -0.3 0.6 5; s 0.2 1.0 5 3).",
                 flush=True,

@@ -523,6 +523,49 @@ def test_only_a_fast_ground_shot_stopped_in_front_of_the_robot_is_a_trap(
     assert count == trapped
 
 
+def test_only_a_clearing_contact_hides_the_ball_from_the_policy() -> None:
+    """발밑 가림(10.2절)은 걷어내기에서만 생긴다. 막은 공은 계속 보이고 신호가 꺼지지 않는다."""
+    hiding = BallSightCfg(**{**QUIET, "freeze_share": 1.0})
+
+    def block(closing: float) -> tuple[World, KeeperSignal]:
+        """3 m/s 땅볼을 발 앞에 멈춘다. ``closing``은 발이 공 쪽으로 움직이는 속도(m/s)이다."""
+        world = World()
+        signal = _signal(world, hiding)
+        shot = {"position": (2.0, 0.0, 0.1), "velocity": (-3.0, 0.0, 0.0)}
+        _start(world, signal, kind=BallKind.GROUND, **shot)
+        world.run(signal, until=lambda: world.ball.root_link_pos_w[0, 0] < 0.3, limit_s=1.0)
+        world.ball.root_link_lin_vel_w[:] = 0.0
+        world.robot.body_link_lin_vel_w[:, :, 0] = closing
+        world.touch()
+        world.run(signal, seconds=DT)
+        world.touch(False)
+        world.robot.body_link_lin_vel_w[:, :, 0] = 0.0
+        return world, signal
+
+    # 걷어냈다: 닿은 순간부터 이벤트가 끝날 때까지 가려진다. 끝나기 전의 마지막 step까지 본다.
+    world = World()
+    signal = _signal(world, hiding)
+    _start(world, signal, kind=BallKind.NEAR, position=(0.5, 0.0, 0.1))
+    world.run(signal, seconds=0.1)
+    signal._off_after[:] = 0.2
+    world.strike(signal, 3.0)
+    world.run(signal, seconds=17 * DT)
+    assert signal.active.all() and signal.clear.kicked.all() and torch.all(signal.sight.age > 0.3)
+
+    # 가만히 선 다리로 막았다: 한 step도 가려지지 않고, 0.5초가 지나도 신호가 켜져 있다.
+    world, signal = block(closing=0.0)
+    assert not (signal.clear.steps > 0).any() and signal.save.touched_ever.all()
+    world.run(signal, seconds=1.0)
+    assert signal.active.all() and torch.all(signal.sight.age < 0.1)
+
+    # 발을 내밀며 막았다: 걷어냈는지 지켜보는 0.2초만 가려지고, 걷어내지 못했으면 다시 보인다.
+    world, signal = block(closing=1.0)
+    world.run(signal, seconds=5 * DT)
+    assert (signal.clear.steps > 0).all() and torch.all(signal.sight.age >= 0.1)
+    world.run(signal, seconds=1.0)
+    assert signal.active.all() and torch.all(signal.sight.age < 0.1)
+
+
 def test_a_blocked_ball_resting_at_the_foot_is_not_a_wrong_touch() -> None:
     """막은 공이 발에 닿아 멈춰 있는 것은 잘못 건드린 것이 아니다. 멈춘 공을 건드린 것은 벌점이다."""
     # 오던 공을 막았다: 공이 발 앞에 멈춰 계속 닿아 있다.
@@ -1167,9 +1210,9 @@ def test_success_table() -> None:
         return counted.tolist(), success.tolist()
 
     everything = [True] * 5
-    # 걷어냄: 가까운 공과 먼 공은 2 m/s, 45도 기준까지 통과해야 하고, 먼 공은 나가지 않았어야 한다.
+    # 걷어냄: 높은 슛이 아니면 2 m/s, 45도 기준까지 통과해야 하고, 먼 공은 나가지 않았어야 한다.
     assert judge(kicked=True, cleared_well=True) == (everything, everything)
-    assert judge(kicked=True) == (everything, [False, False, True, True, True])
+    assert judge(kicked=True) == (everything, [False, False, False, False, True])
     walked_out = [True, False, True, True, True]
     assert judge(kicked=True, cleared_well=True, went_out=True)[1] == walked_out
     # 위협 없음: 가까운 공은 실패, 먼 공은 나가지 않았고 공이 들어온 적이 없어야 한다.

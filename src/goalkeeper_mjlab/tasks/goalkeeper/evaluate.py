@@ -580,9 +580,10 @@ def _give_shots(trial: _Trial, env_ids: torch.Tensor) -> torch.Tensor:
     골키퍼 단계는 ``level``로, 그 종류의 속도 상한은 ``speed``의 빠른 쪽으로 고정한 뒤에 뽑는다. 단계에
     따라 슛의 좌우 범위 배율과 정책이 보는 공의 조건(5단계부터의 실전 상황)이 달라진다.
 
-    도착 속도는 시험용 난수에서, 나머지는 골문의 자리처럼 torch의 전역 난수에서 뽑는다. 둘 다
-    ``seed``를 따르므로 같은 seed이면 정책이 달라도 같은 슛을 받는다. 다만 전역 난수는 환경도 쓴다.
-    시험 전에 자세를 잡는 동안 넘어진 로봇이 있으면 reset이 난수를 더 써서 골문과 슛이 달라진다.
+    도착 속도는 시험용 난수에서, 나머지는 골문의 자리처럼 torch의 전역 난수에서 뽑는다. 전역 난수는
+    환경도 쓰므로(자세를 잡는 동안 넘어진 로봇의 reset) 뽑기 직전에 ``seed``로 정해지는 값으로 다시
+    맞춘다. 그래서 같은 seed이면 정책이 달라도 같은 골문과 슛을 받는다. ``seed`` 그대로 쓰면 시험용
+    난수와 같은 수열이 나와서 빠른 슛일수록 골문이 한쪽으로 돌아가므로 1을 더한다.
     """
     cfg, command = trial.cfg, trial.command
     kind = BallKind[cfg.kind.upper()]
@@ -590,6 +591,7 @@ def _give_shots(trial: _Trial, env_ids: torch.Tensor) -> torch.Tensor:
     if len(env_ids) == 0:
         return torch.zeros(0, device=cfg.device)
     speed = trial.uniform(*cfg.speed, len(env_ids))
+    torch.manual_seed(cfg.seed + 1)
     return command.set_sampled_shot(torch.full_like(env_ids, int(kind)), speed, env_ids)
 
 

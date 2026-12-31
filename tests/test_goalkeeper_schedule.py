@@ -40,6 +40,10 @@ def test_schedule_windows_can_be_changed_when_running() -> None:
     assert scales == pytest.approx([0.0, 0.0, 0.25, 1.0, 1.0])
     shares = [training_stage(i, cfg).keeper_share for i in (0, 10, 15, 20, 30_000)]
     assert shares == pytest.approx([0.0, 0.0, 0.25, 0.5, 0.5])
+    # 시작과 끝이 같은 구간은 그 iteration에 한 번에 오른다.
+    at_once = TrainingScheduleCfg(joint_error_window=(0, 0), keeper_window=(100, 100))
+    assert training_stage(0, at_once).joint_error_scale == 1.0
+    assert [training_stage(i, at_once).keeper_share for i in (99, 100)] == [0.0, 0.5]
     assert TrainingScheduleCfg().joint_error_window == (0, 500)
 
 

@@ -478,15 +478,12 @@ class KeeperSignal:
         running = event & ~self.ball.parked
         event_dt = torch.where(running, dt, 0.0)
 
-        # 3. 정책이 볼 공 좌표. 신호가 켜지기 전의 기록도 입력에 들어가므로 기다리는 중에도 본다.
-        touched = self._touching() & running
-        self.sight.update(self.ball_b, touched, running)
-
-        # 4. 판정. 이벤트가 진행 중인 로봇에서만 시간이 흐른다(event_dt). 끝난 이벤트의 지켜보기는
+        # 3. 판정. 이벤트가 진행 중인 로봇에서만 시간이 흐른다(event_dt). 끝난 이벤트의 지켜보기는
         #    멈춰 있다가 다음 start에서 지워지므로, 끝난 뒤에 막음이나 걷어냄이 나오지 않는다.
         #    실점한 뒤에는 "골대로 가는 공"을 True로 넘겨야 맞고 들어간 공이 막음이 되지 않는다.
         #    시간이 흐르지 않은 로봇(frozen)의 한 step짜리 판정은 판정기도 지난 값 그대로 둔다.
         frozen = ~live
+        touched = self._touching() & running
         conceded = running & crossed_goal(self._ball_before, position, self.goal)
         self._conceded |= conceded
         self._note_block(touched, running)
@@ -504,6 +501,11 @@ class KeeperSignal:
         )
         self._note_clear(running)
         kicked = self.clear.kicked
+
+        # 4. 정책이 볼 공 좌표. 신호가 켜지기 전의 기록도 입력에 들어가므로 기다리는 중에도 본다.
+        #    공이 발밑에 가려지는 것은 걷어내려고 닿은 뒤 지켜보는 동안과 걷어낸 뒤이다. 막기만 한
+        #    공은 가려지지 않는다. 가리면 0.5초 뒤 신호가 꺼져서 멈춘 공을 걷어낼 수 없다.
+        self.sight.update(self.ball_b, (self.clear.steps > 0) | kicked, running)
 
         # 5. 켜기. 시간 제한(8초)은 공을 놓은 때부터 재다가, 신호가 켜지는 순간 0부터 다시 잰다.
         turn_on = self.pending & running

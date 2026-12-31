@@ -118,14 +118,14 @@ def test_other_envs_do_not_change_on_partial_start() -> None:
     assert torch.equal(sight.frames()[1], before)
 
 
-def test_one_event_in_five_freezes_the_ball_when_the_robot_touches_it() -> None:
-    """이벤트의 20%는 로봇이 공에 닿는 순간부터 좌표가 멈추고, 다음 공에서는 다시 보인다 [B]."""
+def test_one_event_in_five_freezes_the_ball_while_it_is_hidden() -> None:
+    """이벤트의 20%는 공이 발밑에 가려진 동안 좌표가 멈추고, 가려지지 않으면 다시 보인다 [B]."""
     torch.manual_seed(0)
     count = 5000
     assert BallSightCfg().freeze_share == 0.2
     sight = BallSight(count, "cpu", _clean(freeze_share=0.2))
     everyone = torch.arange(count)
-    live, touched = torch.ones(count, dtype=torch.bool), torch.ones(count, dtype=torch.bool)
+    live, hidden = torch.ones(count, dtype=torch.bool), torch.ones(count, dtype=torch.bool)
 
     def at(x: float) -> torch.Tensor:
         """모든 환경의 공을 로봇 앞 ``x``(m)에 둔다."""
@@ -133,16 +133,15 @@ def test_one_event_in_five_freezes_the_ball_when_the_robot_touches_it() -> None:
 
     sight.reset(everyone)
     sight.start(everyone, at(0.0))
-    sight.update(at(1.0), ~touched, live)
+    sight.update(at(1.0), ~hidden, live)
     assert torch.all(sight.seen[:, 0] == 1.0)
-    sight.update(at(2.0), touched, live)
+    sight.update(at(2.0), hidden, live)
     frozen = sight.seen[:, 0] == 1.0
     assert frozen.float().mean().item() == pytest.approx(0.2, abs=0.02)
     assert torch.all(sight.seen[~frozen, 0] == 2.0)
-    sight.update(at(3.0), ~touched, live)
+    sight.update(at(3.0), hidden, live)
     assert torch.all(sight.seen[frozen, 0] == 1.0) and torch.all(sight.seen[~frozen, 0] == 3.0)
     # 멈춘 좌표는 마지막으로 본 뒤 지난 시간이 늘어난다. 그대로 0.5초를 넘기면 잃은 것이 된다.
     assert torch.all(sight.age[frozen] > 0.0) and torch.all(sight.age[~frozen] == 0.0)
-    sight.start(everyone, at(0.0))
-    sight.update(at(1.0), ~touched, live)
-    assert torch.all(sight.seen[:, 0] == 1.0), "다음 공에서는 다시 보인다"
+    sight.update(at(4.0), ~hidden, live)
+    assert torch.all(sight.seen[:, 0] == 4.0) and torch.all(sight.age == 0.0), "다시 보인다"

@@ -52,7 +52,7 @@ class BallSightCfg:
     lost_start_s: tuple[float, float] = (0.0, 2.0)  # [제안] 공을 놓은 뒤 잃기 시작하는 때
     lost_share: float = 0.03  # 완전히 잃는 이벤트의 비율. 5단계부터
     lost_after_s: float = 0.5  # 이만큼 안 보이면 잃은 것이다
-    freeze_share: float = 0.2  # [B] 발이 닿는 순간부터 좌표가 멈추는 비율
+    freeze_share: float = 0.2  # [B] 걷어낼 때 공이 발밑에 가려져 좌표가 멈추는 비율
     outlier_share: float = 0.005  # 튀는 값. 5단계부터
     outlier_size: float = 0.5  # 튀는 값이 수평으로 벗어나는 최대 거리(m)
     distance_limit: float = 6.0  # [제안] 정책 입력의 수평 거리를 자르는 값(m). v3는 3 m였다
@@ -104,8 +104,7 @@ class BallSight:
         self._gap_from = zeros(dtype=torch.float64)  # 잠깐 놓침 구간(초). 없으면 inf
         self._gap_to = zeros(dtype=torch.float64)
         self._lost_from = zeros(dtype=torch.float64)  # 잃기 시작하는 때(초). 없으면 inf
-        self._freezes = zeros(dtype=torch.bool)  # 발이 닿으면 좌표가 멈추는 이벤트인가
-        self._frozen = zeros(dtype=torch.bool)  # 발이 닿아서 좌표가 멈췄는가
+        self._freezes = zeros(dtype=torch.bool)  # 가려지면 좌표가 멈추는 이벤트인가
         self._outliers = zeros(dtype=torch.bool)  # 튀는 값이 나오는 이벤트인가
         self.reset(self._everyone)
 
@@ -156,7 +155,6 @@ class BallSight:
         self._scale[env_ids] = self.seen.new_empty(count, 1).uniform_(*cfg.scale_range)
         self._bias[env_ids] = self.seen.new_empty(count, 3).uniform_(-1.0, 1.0)
         self._freezes[env_ids] = self._chance(count, cfg.freeze_share)
-        self._frozen[env_ids] = False
         self._outliers[env_ids] = real_match
 
         has_gap = self._chance(count, cfg.gap_share)
@@ -179,10 +177,12 @@ class BallSight:
 
     # --- 매 step ----------------------------------------------------------------------------
 
-    def update(self, position_b: torch.Tensor, touched: torch.Tensor, live: torch.Tensor) -> None:
+    def update(self, position_b: torch.Tensor, hidden: torch.Tensor, live: torch.Tensor) -> None:
         """한 step 지난 공을 본다. ``live``가 아닌 환경은 아무것도 바꾸지 않는다.
 
-        ``position_b``는 진짜 공 위치 ``(N, 3)``, ``touched``는 이번 step에 발이 공에 닿았는가이다.
+        ``position_b``는 진짜 공 위치 ``(N, 3)``, ``hidden``은 지금 공이 발밑에 가려질 수 있는가이다
+        (걷어내는 접촉을 지켜보는 동안과 걷어낸 뒤). 가려지는 이벤트(``freeze_share``)에서만 좌표가
+        멈추고, ``hidden``이 False가 되면 다시 보인다.
         """
         self._step += live
         self._event_step += live
@@ -196,12 +196,11 @@ class BallSight:
         detection = self._detection(newest)
 
         # 놓친 검출은 버린다. 그러면 seen은 그대로이고 지난 시간만 늘어난다.
-        self._frozen |= live & touched & self._freezes
         event_s = self._clock(self._event_step)
         in_gap = (event_s >= self._gap_from) & (event_s < self._gap_to)
         gone = event_s >= self._lost_from
         missed = self._chance(len(live), self.cfg.miss_share)
-        taken = arrived & ~(missed | in_gap | gone | self._frozen)
+        taken = arrived & ~(missed | in_gap | gone | (hidden & self._freezes))
 
         self.seen = torch.where(taken.unsqueeze(-1), detection, self.seen)
         self._unseen = torch.where(taken, 0, self._unseen + live)

@@ -41,7 +41,7 @@ def judge_ending(
 
     | 끝난 방법 | 가까운 공 | 먼 공 | 땅볼, 중간 슛 | 높은 슛 |
     |---|---|---|---|---|
-    | 걷어냄 | 2 m/s, 45도 기준을 통과 | 같은 기준을 통과하고 나가지 않음 | 성공 | 성공 |
+    | 걷어냄 | 2 m/s, 45도 기준을 통과 | 같은 기준을 통과하고 나가지 않음 | 같은 기준을 통과 | 성공 |
     | 위협 없음 | 실패 | 나가지 않았고 공이 홈 근처에 들어온 적 없음 | 성공 | 성공 |
     | 8초 초과 | 실패 | 실패 | 실패 | 성공 |
 
@@ -53,7 +53,7 @@ def judge_ending(
     """
     near, far, high = kind == BallKind.NEAR, kind == BallKind.FAR, kind == BallKind.HIGH
     stayed = ~went_out
-    by_clear = torch.where(near | far, cleared_well & (stayed | near), True)
+    by_clear = high | (cleared_well & (stayed | ~far))
     by_safe = torch.where(near, False, torch.where(far, stayed & ~entered, True))
     success = torch.where(kicked, by_clear, torch.where(safe, by_safe, high)) & ~conceded
     return conceded | kicked | safe | timed_out, success

@@ -580,7 +580,10 @@ def test_shots_sort_each_outcome_and_measure_joint_limits_and_landings() -> None
     )
     keeper = command.keeper
     # 4.5 m/s로 도착하는 땅볼. 4 m/s보다 빨라서 발 앞에 세우면 "발 앞에 멈춤" 판정이 난다.
-    cfg = EvaluateConfig(test="shots", kind="ground", speed=(4.5, 4.5), num_envs=count, seconds=4.0)
+    # seed 0이면 여섯 슛에 왼쪽과 오른쪽이 모두 있다(아래에서 좌우 성공률을 따로 견준다).
+    cfg = EvaluateConfig(
+        test="shots", kind="ground", speed=(4.5, 4.5), num_envs=count, seconds=4.0, seed=0
+    )
     arrived: dict[int, int] = {}  # 공이 발 앞에 온 step
     signal_on: dict[int, int] = {}  # 신호가 켜진 것을 본 step
     watched = [0]  # 넘어지지 않은 로봇의 정책이 신호 1을 본 step의 수(로봇-step)

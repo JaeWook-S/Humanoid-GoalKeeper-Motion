@@ -47,7 +47,9 @@ class TrainingStage(NamedTuple):
 def _ramp(iteration: int, window: tuple[int, int]) -> float:
     """``window``의 시작에서 0, 끝에서 1이 되도록 선형으로 오르는 값. 구간 밖에서는 0이나 1에 머문다."""
     start, end = window
-    return min(max((iteration - start) / (end - start), 0.0), 1.0)
+    if iteration >= end:  # 시작과 끝이 같은 구간은 그 iteration부터 1이다.
+        return 1.0
+    return max((iteration - start) / (end - start), 0.0) if iteration > start else 0.0
 
 
 def training_stage(iteration: int, cfg: TrainingScheduleCfg) -> TrainingStage:
