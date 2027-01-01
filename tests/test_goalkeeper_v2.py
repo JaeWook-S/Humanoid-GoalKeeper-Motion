@@ -99,6 +99,11 @@ def test_v2_only_changes_symmetry_and_two_weights() -> None:
     )
     given = new["algorithm"].pop("symmetry_cfg")
     assert given["use_data_augmentation"] and given["use_mirror_loss"]
+    assert given["mirror_loss_coeff"] == 0.005
+    assert new["algorithm"].pop("output_limit") == new["clip_actions"], "자르는 값부터 벌점"
+    assert new["algorithm"].pop("output_limit_coeff") == 1.0
+    assert new["algorithm"].pop("class_name").endswith("v2.config.k1.ppo:GoalkeeperV2PPO")
+    old["algorithm"].pop("class_name")
     assert new.pop("init_goalkeeper") is None
     assert new.pop("experiment_name") == "inha_k1_goalkeeper_v2"
     old.pop("experiment_name")
@@ -123,7 +128,9 @@ def test_training_pulls_the_two_sides_together_and_continues_a_v1_checkpoint(tmp
         old.save(path)
         progress.load_state_dict({**progress.state_dict(), "level_index": 0})
 
-        runner = _runner(env, init_goalkeeper=path)
+        cfg = inha_k1_goalkeeper_v2_ppo_runner_cfg()
+        cfg.algorithm.symmetry_cfg.mirror_loss_coeff = 10.0  # 20번 안에 차이가 보이게 세게 준다.
+        runner = _runner(env, cfg=cfg, init_goalkeeper=path)
         with torch.inference_mode():
             obs = env.get_observations().clone()
         policy = runner.alg.get_policy()
@@ -142,5 +149,41 @@ def test_training_pulls_the_two_sides_together_and_continues_a_v1_checkpoint(tmp
         runner.alg._set_learning_rate(1e-4)
         runner.learn(20)
         assert math.isfinite(before) and gap() < 0.9 * before
+    finally:
+        env.close()
+
+
+def test_outputs_beyond_the_clip_are_logged_and_pulled_back() -> None:
+    """한 출력이 ±2를 크게 넘으면 로그에 보이고, 학습하면 줄어든다. 넘지 않으면 벌점은 0이다."""
+    env = RslRlVecEnvWrapper(
+        ManagerBasedRlEnv(inha_k1_goalkeeper_v2_env_cfg(num_envs=4), device="cpu"),
+        clip_actions=2.0,
+    )
+    try:
+        runner = _runner(env)
+        runner.load_start_policy(START_POLICY)
+        alg = runner.alg
+        alg.completed_updates, alg.schedule = 1, "fixed"
+        logs, update = [], alg.update
+
+        def recorded() -> dict[str, float]:
+            """update의 로그를 모은다."""
+            logs.append(update())
+            return logs[-1]
+
+        alg.update = recorded
+        alg._set_learning_rate(1e-5)
+        runner.learn(1)
+        assert logs[0]["output_max"] < 2.0
+        assert logs[0]["output_excess"] == logs[0]["output_over_limit"] == 0.0
+        last = [m for m in alg.get_policy().modules() if isinstance(m, torch.nn.Linear)][-1]
+        with torch.no_grad():
+            last.bias[3] += 6.0
+        alg._set_learning_rate(1e-3)
+        logs.clear()
+        runner.learn(15)
+        assert logs[0]["output_max"] > 4.0 and logs[0]["output_over_limit"] == 1.0
+        assert logs[0]["output_excess"] > 2.0
+        assert logs[-1]["output_excess"] < 0.8 * logs[0]["output_excess"]
     finally:
         env.close()
