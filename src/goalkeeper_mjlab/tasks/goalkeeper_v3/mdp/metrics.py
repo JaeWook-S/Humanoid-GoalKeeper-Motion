@@ -58,6 +58,21 @@ class KeeperMetrics:
         # 이번 episode에 땅을 디딘 적이 있는 발. 놓인 뒤 처음 닿는 것은 착지로 세지 않는다 [v1].
         self._has_stepped = torch.zeros((n, 2), dtype=torch.bool, device=device)
 
+    @property
+    def foot_gap(self) -> torch.Tensor:
+        """지금 두 발의 좌우 간격(m) ``(N,)``. 평가가 읽는다."""
+        return self._foot_gap()
+
+    @property
+    def kick_part(self) -> torch.Tensor:
+        """가장 최근에 지켜본 접촉에서 공이 닿은 부위 ``(N,)``. 평가가 읽는다.
+
+        0은 발끝, 1은 안쪽, 2는 바깥쪽, 3은 그 밖(뒤꿈치)이다. 경계는 학습 기록과 같다.
+        """
+        angle, size = self._kick_angle, self._kick_angle.abs()
+        side = torch.where(angle > 0.0, 1, 2)
+        return torch.where(size <= _TOE, 0, torch.where(size <= _SIDE, side, 3))
+
     def update(self, dt: torch.Tensor) -> None:
         """한 step의 값을 더한다. ``Keeper.update`` 다음에 부른다. ``dt``가 0인 로봇은 재지 않는다."""
         keeper, live = self._keeper, dt > 0

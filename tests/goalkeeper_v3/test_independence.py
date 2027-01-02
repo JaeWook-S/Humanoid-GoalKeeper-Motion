@@ -13,7 +13,7 @@ from goalkeeper_mjlab.tasks import goalkeeper_v3
 
 TASK = Path(goalkeeper_v3.__file__).parent
 PACKAGE = Path(goalkeeper_mjlab.__file__).parent
-# 환경을 만들어 한 step 돌고, 시작 정책으로 학습을 한 번 하는 프로그램. {name}은 task 폴더의 이름이다.
+# 환경을 만들어 시작 정책으로 학습을 한 번 하고, 평가를 한 번 하는 프로그램. {name}은 task 폴더의 이름이다.
 _TRAIN_ONCE = """
 import importlib, os, sys, tempfile
 from dataclasses import asdict
@@ -30,6 +30,10 @@ cfg = load_rl_cfg(config.TASK_ID)
 cfg.num_steps_per_env, cfg.algorithm.num_mini_batches, cfg.algorithm.num_learning_epochs = 4, 1, 1
 runner = load_runner_cls(config.TASK_ID)(env, asdict(cfg), device="cpu")
 runner.learn(1)
+evaluate = importlib.import_module("goalkeeper_mjlab.tasks.{name}.evaluate")
+importlib.import_module("goalkeeper_mjlab.tasks.{name}.evaluation.trial").WATCH_S = 0.5
+sys.argv = ["evaluate", "--test", "front", "--num-envs", "2"]
+evaluate.main()
 others = [m for m in sys.modules if m.startswith("goalkeeper_mjlab.tasks.") and ".{name}" not in m]
 assert not others, others
 print("TRAINED", config.TASK_ID)
@@ -37,7 +41,7 @@ print("TRAINED", config.TASK_ID)
 
 
 def _run(source: Path, name: str) -> str:
-    """``source``를 import 경로로 하는 새 프로세스에서 학습을 한 번 돌리고 출력을 돌려준다."""
+    """``source``를 import 경로로 하는 새 프로세스에서 학습과 평가를 한 번씩 돌리고 출력을 돌려준다."""
     done = subprocess.run(
         [sys.executable, "-c", _TRAIN_ONCE.replace("{name}", name)],
         env={**os.environ, "PYTHONPATH": str(source)}, capture_output=True, text=True, cwd=source,
@@ -71,10 +75,12 @@ def test_no_file_mentions_another_task_folder() -> None:
                 assert node.level <= depth, f"{path}: 자기 폴더 밖을 상대 경로로 import한다"
 
 
-def test_it_trains_without_the_other_tasks_and_under_another_name(tmp_path) -> None:
-    """이 task만 ``goalkeeper``로 복사하고 이름 파일만 바꿔도 학습이 한 번 돈다."""
+def test_it_works_without_the_other_tasks_and_under_another_name(tmp_path) -> None:
+    """이 task만 ``goalkeeper``로 복사하고 이름 파일만 바꿔도 학습과 평가가 한 번씩 돈다."""
     task = _copy_package(tmp_path, "goalkeeper")
     names = task / "config" / "k1" / "names.py"
     text = names.read_text().replace("-V3-", "-").replace("goalkeeper_v3", "goalkeeper")
     names.write_text(text)
-    assert "TRAINED Mjlab-Goalkeeper-INHA-K1" in _run(tmp_path, "goalkeeper")
+    printed = _run(tmp_path, "goalkeeper")
+    assert "TRAINED Mjlab-Goalkeeper-INHA-K1" in printed
+    assert "front | 정책 model_25600.pt | 조건 train | 로봇 2대 | seed 1" in printed

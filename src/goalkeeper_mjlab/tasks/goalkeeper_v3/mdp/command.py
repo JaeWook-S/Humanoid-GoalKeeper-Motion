@@ -21,14 +21,17 @@ import torch
 from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 from mjlab.utils.lab_api.math import euler_xyz_from_quat
 
+from .drawing import draw_keeper
 from .given_balls import given_ball, given_shot
 from .keeper import Keeper, KeeperCfg
 from .metrics import KeeperMetrics
 from .stages import BallKind
+from .typed_input import TerminalBallInput, TypedShot
 
 if TYPE_CHECKING:
     from mjlab.entity import Entity
     from mjlab.envs import ManagerBasedRlEnv
+    from mjlab.viewer.debug_visualizer import DebugVisualizer
 
 # [v1] 보상이 "지금 얼마나 빨리 움직여야 하는가"를 볼 때 쓰는 값. 공까지의 거리와 킥 방향으로 정한다.
 # 정책 입력에는 넣지 않는다.
@@ -46,6 +49,7 @@ class KeeperCommandCfg(CommandTermCfg):
     entity_name: str = "robot"
     gait_action_name: str = "gait_frequency"  # 정책이 고른 박자를 읽을 action 이름
     keeper: KeeperCfg = field(default_factory=KeeperCfg)
+    typed_input: bool = False  # Play에서 터미널에 적은 슛과 공을 받는다(``typed_input.py``).
 
     def build(self, env: ManagerBasedRlEnv) -> KeeperCommand:
         """이 설정으로 명령을 만든다."""
@@ -68,6 +72,7 @@ class KeeperCommand(CommandTerm):
         self._command = torch.zeros((self.num_envs, 4), device=self.device)
         self._elapsed = torch.zeros(self.num_envs, device=self.device)
         self._measured = KeeperMetrics(env, self.robot, self.keeper)
+        self._typed = TerminalBallInput() if cfg.typed_input else None
 
     @property
     def command(self) -> torch.Tensor:
@@ -78,6 +83,11 @@ class KeeperCommand(CommandTerm):
     def gait_frequency(self) -> torch.Tensor:
         """현재 걸음 박자(Hz)."""
         return self._command[:, 3]
+
+    @property
+    def measured(self) -> KeeperMetrics:
+        """학습 기록을 쌓는 객체. 평가가 발 간격과 차는 부위를 같은 방법으로 읽는다."""
+        return self._measured
 
     def robot_pose(self) -> torch.Tensor:
         """World 기준 로봇 몸통의 ``[x, y, yaw]``."""
@@ -120,6 +130,17 @@ class KeeperCommand(CommandTerm):
         ball = torch.stack([self._per_robot(value) for value in (x, y, vx, vy)], dim=-1)
         self.keeper.give(pose, given_ball(pose, radius, ball))
 
+    def _give_typed(self) -> None:
+        """터미널에 새로 적은 슛이나 공이 있으면 준다."""
+        typed = self._typed.poll()
+        if typed is not None:
+            (self.give_shot if isinstance(typed, TypedShot) else self.give_ball)(*typed)
+
+    def _debug_vis_impl(self, visualizer: DebugVisualizer) -> None:
+        """골문, 킥 방향, 예측 통과점을 그린다. Play에서만 불린다."""
+        for index in visualizer.get_env_indices(self.num_envs):
+            draw_keeper(visualizer, self.keeper, index)
+
     def _per_robot(self, value: float | torch.Tensor) -> torch.Tensor:
         """숫자 하나나 ``(N,)``을 로봇마다 하나인 ``(N,)``으로 만든다."""
         values = torch.as_tensor(value, dtype=torch.float32, device=self.device)
@@ -138,8 +159,11 @@ class KeeperCommand(CommandTerm):
         super().compute(dt, env_ids)
 
     def _update_command(self, env_ids: torch.Tensor | None) -> None:
-        """공과 이벤트, 기준 속도, 걸음 위상, 기록을 차례로 갱신한다."""
-        del env_ids  # 로봇별 경과 시간(``_elapsed``)에 이미 들어 있다.
+        """공과 이벤트, 기준 속도, 걸음 위상, 기록을 차례로 갱신한다.
+
+        ``env_ids``는 reset에서만 온다. 로봇별 경과 시간(``_elapsed``)에 이미 들어 있으므로, 터미널
+        입력을 reset이 가져가지 않게 하는 데만 쓴다.
+        """
         dt, keeper = self._elapsed, self.keeper
         keeper.update(self.robot_pose(), dt)
         gap = torch.cat((keeper.ball_b[:, :2], keeper.theta.unsqueeze(-1)), dim=-1)
@@ -149,6 +173,9 @@ class KeeperCommand(CommandTerm):
         self._command[:, 3] = action.frequency
         self.gait_process[:] = torch.remainder(self.gait_process + dt * self.gait_frequency, 1.0)
         self._measured.update(dt)
+        # 새 공은 갱신이 끝난 뒤에 준다. 먼저 주면 이번 갱신이 옮기기 전의 공 자리를 읽는다.
+        if self._typed is not None and env_ids is None:
+            self._give_typed()
 
     @torch.inference_mode()
     def reset(self, env_ids: torch.Tensor | slice | None) -> dict[str, float]:

@@ -59,8 +59,8 @@ def inha_k1_goalkeeper_env_cfg(
 ) -> ManagerBasedRlEnvCfg:
     """학습 환경을 만든다. 바닥은 늘 평지이다.
 
-    ``play``면 랜덤화, 잡음, 외란 없이 로봇 한 대가 서서 공을 기다린다. 공은 명령의 ``give_shot``과
-    ``give_ball``로 준다.
+    ``play``면 랜덤화, 잡음, 외란 없이 로봇 한 대가 서서 공을 기다린다. 공은 터미널에 적거나
+    (``mdp/typed_input.py``) 명령의 ``give_shot``과 ``give_ball``로 준다.
     """
     return ManagerBasedRlEnvCfg(
         scene=SceneCfg(
@@ -90,7 +90,13 @@ def inha_k1_goalkeeper_env_cfg(
             ),
             "gait_frequency": GaitFrequencyActionCfg(entity_name="robot"),
         },
-        commands={"keeper": KeeperCommandCfg(keeper=_play_keeper_cfg() if play else KeeperCfg())},
+        commands={
+            "keeper": KeeperCommandCfg(
+                keeper=_play_keeper_cfg() if play else KeeperCfg(),
+                typed_input=play,
+                debug_vis=play,
+            )
+        },
         events=keeper_event_cfgs(play=play),
         # 걷던 자세로 시작한 로봇의 10프레임 기록을 첫 관측에 넣는다.
         recorders={} if play else {"walk_history": RecorderTermCfg(func=WalkHistory)},
