@@ -1,7 +1,8 @@
 """랜덤화와 외란의 크기. 이 파일만 보면 학습이 얼마나 험한지 알 수 있다.
 
-값은 모두 v1과 같다. 관절 오차 셋(토크 손실, 관절 영점 오차, 게인 폭)은 시작 정책(25600)이 이미 배웠으므로
-처음부터 최종 크기이다. 공 좌표의 잡음과 지연은 ``mdp/ball_sight.py``에 있다.
+시작할 때의 흔들림(``_start_state``)만 v1보다 작고 나머지 값은 v1과 같다. 관절 오차 셋(토크 손실,
+관절 영점 오차, 게인 폭)은 시작 정책(25600)이 이미 배웠으므로 처음부터 최종 크기이다. 공 좌표의 잡음과
+지연은 ``mdp/ball_sight.py``에 있다.
 
 출처 표시: [B] B-Human K1 걷기와 킥(IsaacGymRL ``envs/K1.yaml``, ``envs/K1_Ball.yaml``), [유지] position_walk.
 σ는 평균 0인 정규분포의 표준편차이다.
@@ -132,7 +133,11 @@ def _reset_randomization() -> dict[str, EventTermCfg]:
 
 
 def _start_state() -> dict[str, EventTermCfg]:
-    """Episode 시작 자세와 속도. 80%는 서 있는 자세, 20%는 35100이 걷던 자세이다 [사용자]."""
+    """Episode 시작 자세와 속도. 80%는 서 있는 자세, 20%는 35100이 걷던 자세이다 [사용자].
+
+    서 있는 자세를 흔드는 크기는 v1(B-Human 값)의 1/3~1/2이다 [사용자]. 공의 절반 남짓이 시작 직후에 와서,
+    v1 값 그대로면 몸을 바로잡느라 발 뻗기 공의 실점이 25%에서 35%로 는다 [실측].
+    """
     return {
         "reset_base": EventTermCfg(
             func=events_reset.reset_base,
@@ -140,9 +145,9 @@ def _start_state() -> dict[str, EventTermCfg]:
             params={
                 "position_range": START_POSITION_RANGE,
                 "random_heading": True,  # [B] [유지]
-                "horizontal_speed_std": 0.3,  # [B] m/s
-                "vertical_speed_std": 0.1,  # [B] m/s
-                "angular_speed_std": 1.0,  # [B] 세 축, rad/s
+                "horizontal_speed_std": 0.1,  # [사용자] m/s. v1은 0.3
+                "vertical_speed_std": 0.03,  # [사용자] m/s. v1은 0.1
+                "angular_speed_std": 0.33,  # [사용자] 세 축, rad/s. v1은 1.0
             },
         ),
         "reset_joints": EventTermCfg(
@@ -150,7 +155,7 @@ def _start_state() -> dict[str, EventTermCfg]:
             mode="reset",
             params={
                 "asset_cfg": _joints(WALK_JOINT_ORDER),
-                "position_std": 0.1,  # [B] rad
+                "position_std": 0.05,  # [사용자] rad. v1은 0.1
                 "velocity_range": 0.1,  # [유지] rad/s
             },
         ),
